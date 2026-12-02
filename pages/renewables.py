@@ -10,27 +10,60 @@ import matplotlib.pyplot as plt
 st.title("1. Renewable Analysis")
 
 st.caption(
-    "Upload and evaluate the renewable-generation profile "
-    "used as the input to the green hydrogen system."
+    "Hourly renewable resource assessment for "
+    "green hydrogen system design."
 )
-
-st.divider()
 
 
 # =========================================================
-# FILE UPLOAD
+# UPLOAD SECTION
 # =========================================================
 
-uploaded_file = st.file_uploader(
-    "Upload Renewable Generation Excel File",
-    type=["xlsx"],
-)
+with st.container(border=True):
 
+    upload_left, upload_right = st.columns(
+        [2.4, 1],
+        vertical_alignment="center",
+    )
+
+    with upload_left:
+
+        st.markdown(
+            "#### Renewable Generation Profile"
+        )
+
+        uploaded_file = st.file_uploader(
+            "Upload hourly generation data",
+            type=["xlsx"],
+            label_visibility="collapsed",
+        )
+
+    with upload_right:
+
+        st.caption(
+            "SUPPORTED FORMAT"
+        )
+
+        st.write(
+            "**Excel · .xlsx**"
+        )
+
+        st.caption(
+            "Solar, wind and combined hourly generation"
+        )
+
+
+# =========================================================
+# PROCESS UPLOADED FILE
+# =========================================================
 
 if uploaded_file is not None:
 
     try:
-        df = pd.read_excel(uploaded_file)
+
+        df = pd.read_excel(
+            uploaded_file
+        )
 
     except Exception as error:
 
@@ -41,9 +74,9 @@ if uploaded_file is not None:
         st.stop()
 
 
-    # =====================================================
+    # -----------------------------------------------------
     # CLEAN COLUMN NAMES
-    # =====================================================
+    # -----------------------------------------------------
 
     df.columns = (
         df.columns
@@ -52,14 +85,14 @@ if uploaded_file is not None:
         .str.replace(
             "\xa0",
             "",
-            regex=False
+            regex=False,
         )
     )
 
 
-    # =====================================================
+    # -----------------------------------------------------
     # RENAME ORIGINAL FYP COLUMNS
-    # =====================================================
+    # -----------------------------------------------------
 
     df = df.rename(
         columns={
@@ -90,16 +123,18 @@ if uploaded_file is not None:
     if missing_columns:
 
         st.error(
-            "These required columns could not be found: "
-            + ", ".join(missing_columns)
+            "Required generation columns were not found: "
+            + ", ".join(
+                missing_columns
+            )
         )
 
         st.stop()
 
 
-    # =====================================================
-    # PREPARE GENERATION DATA
-    # =====================================================
+    # -----------------------------------------------------
+    # CONVERT TO NUMERIC
+    # -----------------------------------------------------
 
     for column in required_columns:
 
@@ -109,494 +144,521 @@ if uploaded_file is not None:
         ).fillna(0)
 
 
-    df["Hour Index"] = range(
+        df[column] = df[
+            column
+        ].clip(
+            lower=0
+        )
+
+
+    df[
+        "Hour Index"
+    ] = range(
         len(df)
     )
 
 
-    # =====================================================
+    # -----------------------------------------------------
     # SAVE FOR OTHER PAGES
-    # =====================================================
+    # -----------------------------------------------------
 
     st.session_state[
         "renewable_df"
     ] = df
 
 
+# =========================================================
+# EMPTY STATE
+# =========================================================
+
+if "renewable_df" not in st.session_state:
+
+    st.info(
+        "Upload a renewable-generation profile "
+        "to begin the assessment."
+    )
+
+    st.stop()
+
+
+# =========================================================
+# LOAD SAVED DATA
+# =========================================================
+
+df = st.session_state[
+    "renewable_df"
+]
+
+
+# =========================================================
+# SMALL STATUS ROW
+# =========================================================
+
+status_left, status_right = st.columns(
+    [3, 1],
+    vertical_alignment="center",
+)
+
+
+with status_left:
+
     st.success(
-        f"Generation profile loaded successfully · "
+        f"Generation profile ready · "
         f"{len(df):,} hourly records"
     )
 
 
+with status_right:
+
+    if st.button(
+        "Continue to Electrolyzer →",
+        width="stretch",
+        key="renewable_continue_top",
+    ):
+
+        st.switch_page(
+            "pages/electrolyzer.py"
+        )
+
+
+st.write("")
+
+
 # =========================================================
-# RENEWABLE DASHBOARD
+# HELPER FUNCTION FOR CHART STYLE
 # =========================================================
 
-if "renewable_df" in st.session_state:
+def style_axis(
+    ax,
+    ylabel="Power (MW)",
+):
 
-    df = st.session_state[
-        "renewable_df"
-    ]
+    ax.set_xlabel(
+        "Hour of Year",
+        color="#68766F",
+    )
 
+    ax.set_ylabel(
+        ylabel,
+        color="#68766F",
+    )
 
-    st.subheader(
-        "Renewable Resource Dashboard"
+    ax.tick_params(
+        axis="both",
+        colors="#7A8781",
+        labelsize=8,
+    )
+
+    ax.grid(
+        True,
+        axis="y",
+        linestyle="--",
+        linewidth=0.7,
+        alpha=0.20,
+    )
+
+    ax.spines[
+        "top"
+    ].set_visible(False)
+
+    ax.spines[
+        "right"
+    ].set_visible(False)
+
+    ax.spines[
+        "left"
+    ].set_color(
+        "#DDE5E0"
+    )
+
+    ax.spines[
+        "bottom"
+    ].set_color(
+        "#DDE5E0"
+    )
+
+    ax.set_facecolor(
+        "#FFFFFF"
     )
 
 
+# =========================================================
+# PRIMARY DASHBOARD LAYOUT
+# =========================================================
+
+graph_area, summary_area = st.columns(
+    [3.15, 1],
+    gap="medium",
+)
+
+
+# =========================================================
+# LEFT SIDE
+# =========================================================
+
+with graph_area:
+
     # =====================================================
-    # MAIN DASHBOARD LAYOUT
+    # COMBINED GENERATION
     # =====================================================
 
-    graph_area, resource_area = st.columns(
-        [3, 1],
-        gap="large"
-    )
+    with st.container(
+        border=True
+    ):
+
+        header_left, header_right = st.columns(
+            [3, 1],
+            vertical_alignment="center",
+        )
 
 
-    # =====================================================
-    # LEFT SIDE - ALL GENERATION GRAPHS
-    # =====================================================
-
-    with graph_area:
-
-        # =================================================
-        # COMBINED GENERATION
-        # =================================================
-
-        with st.container(
-            border=True
-        ):
+        with header_left:
 
             st.markdown(
                 "### Combined Renewable Generation"
             )
 
-
-            fig_combined, ax_combined = plt.subplots(
-                figsize=(12, 4.5)
+            st.caption(
+                "Hourly solar + wind generation supplied "
+                "to the hydrogen-production system"
             )
 
 
-            ax_combined.plot(
-                df["Hour Index"],
-                df["Total"],
-                color="#167D5A",
-                linewidth=1.2,
+        with header_right:
+
+            st.metric(
+                "Annual Energy",
+                (
+                    f"{df['Total'].sum() / 1_000_000:,.2f} "
+                    f"TWh"
+                ),
             )
 
 
-            ax_combined.fill_between(
-                df["Hour Index"],
-                df["Total"],
-                color="#B9DFD0",
-                alpha=0.55,
-            )
-
-
-            ax_combined.set_xlabel(
-                "Hour Index"
-            )
-
-
-            ax_combined.set_ylabel(
-                "Power (MW)"
-            )
-
-
-            ax_combined.grid(
-                True,
-                axis="y",
-                linestyle="--",
-                alpha=0.25,
-            )
-
-
-            ax_combined.spines[
-                "top"
-            ].set_visible(False)
-
-            ax_combined.spines[
-                "right"
-            ].set_visible(False)
-
-
-            fig_combined.tight_layout()
-
-
-            st.pyplot(
-                fig_combined,
-                width="stretch"
-            )
-
-
-            plt.close(
-                fig_combined
-            )
-
-
-        # =================================================
-        # SOLAR + WIND ROW
-        # =================================================
-
-        solar_area, wind_area = st.columns(
-            2,
-            gap="medium"
+        fig_combined, ax_combined = plt.subplots(
+            figsize=(12, 4.1)
         )
 
 
-        # =================================================
-        # SOLAR GENERATION
-        # =================================================
-
-        with solar_area:
-
-            with st.container(
-                border=True
-            ):
-
-                st.markdown(
-                    "### Solar Generation"
-                )
+        ax_combined.plot(
+            df["Hour Index"],
+            df["Total"],
+            color="#31966F",
+            linewidth=1.15,
+        )
 
 
-                fig_solar, ax_solar = plt.subplots(
-                    figsize=(6, 4)
-                )
+        ax_combined.fill_between(
+            df["Hour Index"],
+            df["Total"],
+            color="#CFE7DB",
+            alpha=0.70,
+        )
 
 
-                ax_solar.plot(
-                    df["Hour Index"],
-                    df["Solar"],
-                    color="#E8A33A",
-                    linewidth=1,
-                )
+        style_axis(
+            ax_combined
+        )
 
 
-                ax_solar.fill_between(
-                    df["Hour Index"],
-                    df["Solar"],
-                    color="#F6D79E",
-                    alpha=0.55,
-                )
+        fig_combined.tight_layout()
 
 
-                ax_solar.set_xlabel(
-                    "Hour Index"
-                )
+        st.pyplot(
+            fig_combined,
+            width="stretch",
+        )
 
 
-                ax_solar.set_ylabel(
-                    "Power (MW)"
-                )
-
-
-                ax_solar.grid(
-                    True,
-                    axis="y",
-                    linestyle="--",
-                    alpha=0.25,
-                )
-
-
-                ax_solar.spines[
-                    "top"
-                ].set_visible(False)
-
-                ax_solar.spines[
-                    "right"
-                ].set_visible(False)
-
-
-                fig_solar.tight_layout()
-
-
-                st.pyplot(
-                    fig_solar,
-                    width="stretch"
-                )
-
-
-                plt.close(
-                    fig_solar
-                )
-
-
-        # =================================================
-        # WIND GENERATION
-        # =================================================
-
-        with wind_area:
-
-            with st.container(
-                border=True
-            ):
-
-                st.markdown(
-                    "### Wind Generation"
-                )
-
-
-                fig_wind, ax_wind = plt.subplots(
-                    figsize=(6, 4)
-                )
-
-
-                ax_wind.plot(
-                    df["Hour Index"],
-                    df["Wind"],
-                    color="#6CA6BE",
-                    linewidth=1,
-                )
-
-
-                ax_wind.fill_between(
-                    df["Hour Index"],
-                    df["Wind"],
-                    color="#C8E0EA",
-                    alpha=0.55,
-                )
-
-
-                ax_wind.set_xlabel(
-                    "Hour Index"
-                )
-
-
-                ax_wind.set_ylabel(
-                    "Power (MW)"
-                )
-
-
-                ax_wind.grid(
-                    True,
-                    axis="y",
-                    linestyle="--",
-                    alpha=0.25,
-                )
-
-
-                ax_wind.spines[
-                    "top"
-                ].set_visible(False)
-
-                ax_wind.spines[
-                    "right"
-                ].set_visible(False)
-
-
-                fig_wind.tight_layout()
-
-
-                st.pyplot(
-                    fig_wind,
-                    width="stretch"
-                )
-
-
-                plt.close(
-                    fig_wind
-                )
+        plt.close(
+            fig_combined
+        )
 
 
     # =====================================================
-    # RIGHT SIDE - RESOURCE OVERVIEW
+    # SOLAR + WIND
     # =====================================================
 
-    with resource_area:
+    solar_area, wind_area = st.columns(
+        2,
+        gap="medium",
+    )
+
+
+    # =====================================================
+    # SOLAR
+    # =====================================================
+
+    with solar_area:
 
         with st.container(
             border=True
         ):
 
             st.markdown(
-                "### Resource Overview"
+                "#### Solar Generation"
             )
-
 
             st.caption(
-                "PEAK GENERATION"
-            )
-
-            st.metric(
-                "Maximum",
-                f"{df['Total'].max():,.0f} MW",
+                "Hourly solar output"
             )
 
 
-            st.divider()
-
-
-            st.caption(
-                "AVERAGE GENERATION"
-            )
-
-            st.metric(
-                "Average",
-                f"{df['Total'].mean():,.0f} MW",
+            fig_solar, ax_solar = plt.subplots(
+                figsize=(6, 3.5)
             )
 
 
-            st.divider()
-
-
-            st.caption(
-                "MINIMUM GENERATION"
-            )
-
-            st.metric(
-                "Minimum",
-                f"{df['Total'].min():,.0f} MW",
+            ax_solar.plot(
+                df["Hour Index"],
+                df["Solar"],
+                color="#D89B3C",
+                linewidth=0.95,
             )
 
 
-            st.divider()
-
-
-            annual_energy_MWh = (
-                df[
-                    "Total"
-                ].sum()
+            ax_solar.fill_between(
+                df["Hour Index"],
+                df["Solar"],
+                color="#F5DDB2",
+                alpha=0.65,
             )
 
 
-            st.caption(
-                "ANNUAL RENEWABLE ENERGY"
-            )
-
-            st.metric(
-                "Energy",
-                (
-                    f"{annual_energy_MWh:,.0f} "
-                    f"MWh"
-                ),
+            style_axis(
+                ax_solar
             )
 
 
-            st.divider()
+            fig_solar.tight_layout()
 
 
-            st.caption(
-                "DATA COVERAGE"
-            )
-
-            st.metric(
-                "Hourly Records",
-                f"{len(df):,}",
+            st.pyplot(
+                fig_solar,
+                width="stretch",
             )
 
 
-            st.divider()
-
-
-            # =============================================
-            # RESOURCE MIX
-            # =============================================
-
-            solar_energy = (
-                df[
-                    "Solar"
-                ].sum()
-            )
-
-            wind_energy = (
-                df[
-                    "Wind"
-                ].sum()
-            )
-
-
-            total_source_energy = (
-                solar_energy
-                + wind_energy
-            )
-
-
-            if total_source_energy > 0:
-
-                solar_share = (
-                    solar_energy
-                    / total_source_energy
-                    * 100
-                )
-
-                wind_share = (
-                    wind_energy
-                    / total_source_energy
-                    * 100
-                )
-
-            else:
-
-                solar_share = 0
-
-                wind_share = 0
-
-
-            st.caption(
-                "ENERGY MIX"
-            )
-
-
-            st.write(
-                f"**Solar:** "
-                f"{solar_share:.1f}%"
-            )
-
-
-            st.progress(
-                solar_share / 100
-            )
-
-
-            st.write(
-                f"**Wind:** "
-                f"{wind_share:.1f}%"
-            )
-
-
-            st.progress(
-                wind_share / 100
+            plt.close(
+                fig_solar
             )
 
 
     # =====================================================
-    # NEXT STEP
+    # WIND
     # =====================================================
 
-    st.divider()
+    with wind_area:
+
+        with st.container(
+            border=True
+        ):
+
+            st.markdown(
+                "#### Wind Generation"
+            )
+
+            st.caption(
+                "Hourly wind output"
+            )
 
 
-    navigation_left, navigation_right = st.columns(
-        [3, 1]
-    )
+            fig_wind, ax_wind = plt.subplots(
+                figsize=(6, 3.5)
+            )
 
 
-    with navigation_left:
+            ax_wind.plot(
+                df["Hour Index"],
+                df["Wind"],
+                color="#6B9EB3",
+                linewidth=0.95,
+            )
 
-        st.write(
-            "**Renewable analysis complete.** "
-            "The generation profile is ready "
-            "for electrolyzer optimization."
+
+            ax_wind.fill_between(
+                df["Hour Index"],
+                df["Wind"],
+                color="#CDE0E8",
+                alpha=0.70,
+            )
+
+
+            style_axis(
+                ax_wind
+            )
+
+
+            fig_wind.tight_layout()
+
+
+            st.pyplot(
+                fig_wind,
+                width="stretch",
+            )
+
+
+            plt.close(
+                fig_wind
+            )
+
+
+# =========================================================
+# RIGHT SIDE - RESOURCE OVERVIEW
+# =========================================================
+
+with summary_area:
+
+    with st.container(
+        border=True
+    ):
+
+        st.markdown(
+            "### Resource Overview"
+        )
+
+        st.caption(
+            "Key characteristics of the uploaded profile"
         )
 
 
-    with navigation_right:
+        st.write("")
+
+
+        # --------------------------------------------------
+        # PEAK
+        # --------------------------------------------------
+
+        st.caption(
+            "PEAK GENERATION"
+        )
+
+        st.metric(
+            "Maximum",
+            f"{df['Total'].max():,.0f} MW",
+        )
+
+
+        st.divider()
+
+
+        # --------------------------------------------------
+        # AVERAGE
+        # --------------------------------------------------
+
+        st.caption(
+            "AVERAGE GENERATION"
+        )
+
+        st.metric(
+            "Average",
+            f"{df['Total'].mean():,.0f} MW",
+        )
+
+
+        st.divider()
+
+
+        # --------------------------------------------------
+        # MINIMUM
+        # --------------------------------------------------
+
+        st.caption(
+            "MINIMUM GENERATION"
+        )
+
+        st.metric(
+            "Minimum",
+            f"{df['Total'].min():,.0f} MW",
+        )
+
+
+        st.divider()
+
+
+        # --------------------------------------------------
+        # ANNUAL ENERGY
+        # --------------------------------------------------
+
+        annual_energy_MWh = (
+            df[
+                "Total"
+            ].sum()
+        )
+
+
+        st.caption(
+            "ANNUAL ENERGY"
+        )
+
+        st.metric(
+            "Renewable Output",
+            (
+                f"{annual_energy_MWh / 1_000_000:,.2f} "
+                f"TWh"
+            ),
+        )
+
+
+        st.divider()
+
+
+        # --------------------------------------------------
+        # DATA COVERAGE
+        # --------------------------------------------------
+
+        st.caption(
+            "DATA COVERAGE"
+        )
+
+        st.metric(
+            "Hourly Records",
+            f"{len(df):,}",
+        )
+
+
+        st.caption(
+            "Hourly time-series dataset"
+        )
+
+
+# =========================================================
+# BOTTOM NAVIGATION
+# =========================================================
+
+st.write("")
+
+with st.container(
+    border=True
+):
+
+    nav_text, nav_button = st.columns(
+        [3, 1],
+        vertical_alignment="center",
+    )
+
+
+    with nav_text:
+
+        st.markdown(
+            "**Renewable resource assessment complete**"
+        )
+
+        st.caption(
+            "The generation profile is available to "
+            "the electrolyzer optimization model."
+        )
+
+
+    with nav_button:
 
         if st.button(
-            "Continue to Electrolyzer →",
+            "Continue →",
+            type="primary",
             width="stretch",
+            key="renewable_continue_bottom",
         ):
 
             st.switch_page(
                 "pages/electrolyzer.py"
             )
-
-
-else:
-
-    st.info(
-        "Upload an Excel renewable-generation "
-        "profile to begin the analysis."
-    )
