@@ -11,11 +11,9 @@ import matplotlib.pyplot as plt
 st.title("2. Electrolyzer Optimization")
 
 st.caption(
-    "Evaluate candidate electrolyzer capacities and identify "
-    "the maximum-profit configuration."
+    "Maximum-profit electrolyzer sizing for the uploaded "
+    "renewable-generation profile."
 )
-
-st.divider()
 
 
 # =========================================================
@@ -25,149 +23,295 @@ st.divider()
 if "renewable_df" not in st.session_state:
 
     st.warning(
-        "No renewable-generation profile is available. "
-        "Complete the Renewable Analysis first."
+        "A renewable-generation profile is required before "
+        "the electrolyzer can be optimized."
     )
 
     if st.button(
         "Go to Renewable Analysis →",
+        type="primary",
         width="stretch",
     ):
-        st.switch_page(
-            "pages/renewables.py"
-        )
+        st.switch_page("pages/renewables.py")
 
     st.stop()
 
 
-df = st.session_state[
-    "renewable_df"
-]
+# =========================================================
+# LOAD RENEWABLE DATA
+# =========================================================
 
-E_h = df["Total"].to_numpy(
+df = st.session_state["renewable_df"]
+
+renewable_energy = df["Total"].to_numpy(
     dtype=float
 )
 
-h_h = np.ones_like(
-    E_h,
-    dtype=float
+hour_duration = np.ones_like(
+    renewable_energy,
+    dtype=float,
 )
 
 
 # =========================================================
-# SELECTED DATASET SUMMARY
+# RENEWABLE INPUT SUMMARY
 # =========================================================
 
 with st.container(border=True):
 
-    dataset_col1, dataset_col2, dataset_col3 = (
-        st.columns(3)
+    input_header, input_status = st.columns(
+        [3, 1],
+        vertical_alignment="center",
     )
 
-    with dataset_col1:
+    with input_header:
 
-        st.caption("RENEWABLE DATA")
+        st.markdown("#### Renewable Input")
+
+        st.caption(
+            "Generation profile transferred from the "
+            "Renewable Analysis page."
+        )
+
+    with input_status:
+
+        st.success("✓ Data ready")
+
+
+    input_1, input_2, input_3 = st.columns(3)
+
+    with input_1:
 
         st.metric(
             "Hourly Records",
             f"{len(df):,}",
         )
 
-    with dataset_col2:
-
-        st.caption("PEAK GENERATION")
+    with input_2:
 
         st.metric(
-            "Maximum Power",
+            "Peak Generation",
             f"{df['Total'].max():,.0f} MW",
         )
 
-    with dataset_col3:
-
-        st.caption("ANNUAL ENERGY")
+    with input_3:
 
         st.metric(
-            "Renewable Energy",
-            f"{df['Total'].sum():,.0f} MWh",
+            "Annual Renewable Energy",
+            f"{df['Total'].sum() / 1_000_000:,.2f} TWh",
+        )
+
+
+st.write("")
+
+
+# =========================================================
+# OPTIMIZATION SETTINGS
+# =========================================================
+
+st.subheader("Design Settings")
+
+
+settings_left, settings_right = st.columns(
+    [1.35, 1],
+    gap="medium",
+)
+
+
+# =========================================================
+# CAPACITY RANGE
+# =========================================================
+
+with settings_left:
+
+    with st.container(border=True):
+
+        st.markdown("#### Electrolyzer Capacity Range")
+
+        st.caption(
+            "Select the capacities evaluated by the "
+            "maximum-profit optimization."
+        )
+
+
+        range_1, range_2, range_3 = st.columns(3)
+
+
+        with range_1:
+
+            minimum_size = st.number_input(
+                "Minimum",
+                min_value=1,
+                value=500,
+                step=50,
+                help="Minimum candidate electrolyzer capacity in MW.",
+                key="minimum_electrolyzer_size",
+            )
+
+            st.caption("MW")
+
+
+        with range_2:
+
+            maximum_size = st.number_input(
+                "Maximum",
+                min_value=1,
+                value=1000,
+                step=50,
+                help="Maximum candidate electrolyzer capacity in MW.",
+                key="maximum_electrolyzer_size",
+            )
+
+            st.caption("MW")
+
+
+        with range_3:
+
+            size_step = st.number_input(
+                "Increment",
+                min_value=1,
+                value=50,
+                step=10,
+                help="Capacity increment between candidate sizes.",
+                key="electrolyzer_size_step",
+            )
+
+            st.caption("MW")
+
+
+        candidate_count = 0
+
+        if (
+            maximum_size >= minimum_size
+            and size_step > 0
+        ):
+
+            candidate_count = (
+                int(
+                    (
+                        maximum_size
+                        - minimum_size
+                    )
+                    / size_step
+                )
+                + 1
+            )
+
+
+        st.info(
+            f"{candidate_count:,} candidate capacities "
+            f"will be evaluated."
         )
 
 
 # =========================================================
-# DESIGN RANGE
+# KEY ECONOMIC ASSUMPTIONS
 # =========================================================
 
-st.subheader("Optimization Settings")
+with settings_right:
 
-range_col1, range_col2, range_col3 = (
-    st.columns(3)
-)
+    with st.container(border=True):
 
-with range_col1:
+        st.markdown("#### Key Assumptions")
 
-    minimum_size = st.number_input(
-        "Minimum Electrolyzer Size (MW)",
-        min_value=1,
-        value=500,
-        step=50,
-        key="minimum_electrolyzer_size",
-    )
+        st.caption(
+            "Primary values used in the economic model."
+        )
 
-with range_col2:
 
-    maximum_size = st.number_input(
-        "Maximum Electrolyzer Size (MW)",
-        min_value=1,
-        value=1000,
-        step=50,
-        key="maximum_electrolyzer_size",
-    )
+        assumption_1, assumption_2 = st.columns(2)
 
-with range_col3:
 
-    size_step = st.number_input(
-        "Capacity Increment (MW)",
-        min_value=1,
-        value=50,
-        step=10,
-        key="electrolyzer_size_step",
-    )
+        with assumption_1:
+
+            hydrogen_price = st.number_input(
+                "H₂ Selling Price",
+                min_value=0.0,
+                value=2.5,
+                step=0.1,
+                format="%.2f",
+                key="hydrogen_price",
+            )
+
+            st.caption("OMR/kg H₂")
+
+
+        with assumption_2:
+
+            wacc_percent = st.number_input(
+                "WACC",
+                min_value=0.0,
+                max_value=100.0,
+                value=5.0,
+                step=0.5,
+                format="%.1f",
+                key="electrolyzer_wacc",
+            )
+
+            st.caption("%")
+
+
+        project_lifetime = st.number_input(
+            "Project Lifetime",
+            min_value=1,
+            value=25,
+            step=1,
+            key="electrolyzer_lifetime",
+        )
+
+        st.caption("years")
 
 
 # =========================================================
-# ECONOMIC ASSUMPTIONS
+# DETAILED ECONOMIC ASSUMPTIONS
 # =========================================================
 
 with st.expander(
-    "Economic and Project Assumptions",
+    "Edit detailed economic assumptions",
     expanded=False,
 ):
 
-    economic_col1, economic_col2, economic_col3 = (
-        st.columns(3)
+    st.caption(
+        "These values affect annualized costs, LCOH, "
+        "and the maximum-profit capacity."
     )
 
-    with economic_col1:
+
+    economic_1, economic_2, economic_3 = st.columns(3)
+
+
+    with economic_1:
 
         capex_per_MW = st.number_input(
-            "Electrolyzer CAPEX (OMR/MW)",
+            "Electrolyzer CAPEX",
             min_value=0.0,
             value=1026230.0,
             step=10000.0,
+            format="%.0f",
             key="electrolyzer_capex",
         )
 
+        st.caption("OMR/MW")
+
+
+    with economic_2:
+
         opex_per_MW = st.number_input(
-            "Annual OPEX (OMR/MW/year)",
+            "Annual OPEX",
             min_value=0.0,
             value=20520.0,
             step=1000.0,
+            format="%.0f",
             key="electrolyzer_opex",
         )
 
-    with economic_col2:
+        st.caption("OMR/MW/year")
+
+
+    with economic_3:
 
         electricity_price = st.number_input(
-            "Electricity Price (OMR/MWh)",
+            "Electricity Price",
             min_value=0.0,
             value=15.964,
             step=0.1,
@@ -175,45 +319,19 @@ with st.expander(
             key="electricity_price",
         )
 
-        hydrogen_price = st.number_input(
-            "Hydrogen Selling Price (OMR/kg)",
-            min_value=0.0,
-            value=2.5,
-            step=0.1,
-            key="hydrogen_price",
-        )
+        st.caption("OMR/MWh")
 
-    with economic_col3:
 
-        wacc_percent = st.number_input(
-            "WACC (%)",
-            min_value=0.0,
-            max_value=100.0,
-            value=5.0,
-            step=0.5,
-            key="electrolyzer_wacc",
-        )
-
-        project_lifetime = st.number_input(
-            "Project Lifetime (years)",
-            min_value=1,
-            value=25,
-            step=1,
-            key="electrolyzer_lifetime",
-        )
-
+# =========================================================
+# ECONOMIC CALCULATION HELPERS
+# =========================================================
 
 wacc = wacc_percent / 100
 
 
-# =========================================================
-# CAPITAL RECOVERY FACTOR
-# =========================================================
-
 def calculate_crf(rate, years):
 
     if rate == 0:
-
         return 1 / years
 
     return (
@@ -225,25 +343,19 @@ def calculate_crf(rate, years):
     )
 
 
-# =========================================================
-# VARIABLE SEC MODEL
-# =========================================================
-
-def sec_kwh_per_kg(
-    utilization_fraction
-):
+def sec_kwh_per_kg(utilization_fraction):
 
     return (
         50
         + 12
         * np.maximum(
             0,
-            0.7 - utilization_fraction
+            0.7 - utilization_fraction,
         ) ** 2
         + 8
         * np.maximum(
             0,
-            utilization_fraction - 0.9
+            utilization_fraction - 0.9,
         ) ** 2
     )
 
@@ -253,24 +365,25 @@ def sec_kwh_per_kg(
 # =========================================================
 
 def evaluate_electrolyzer_size(
-    electrolyzer_size_MW
+    electrolyzer_size_MW,
 ):
 
     maximum_hourly_input = (
         electrolyzer_size_MW
-        * h_h
+        * hour_duration
     )
 
 
     energy_used = np.minimum(
-        E_h,
-        maximum_hourly_input
+        renewable_energy,
+        maximum_hourly_input,
     )
 
 
     excess_energy = np.maximum(
         0,
-        E_h - maximum_hourly_input
+        renewable_energy
+        - maximum_hourly_input,
     )
 
 
@@ -309,7 +422,7 @@ def evaluate_electrolyzer_size(
     capital_recovery_factor = (
         calculate_crf(
             wacc,
-            project_lifetime
+            project_lifetime,
         )
     )
 
@@ -368,7 +481,7 @@ def evaluate_electrolyzer_size(
         energy_used.sum()
         / (
             electrolyzer_size_MW
-            * h_h.sum()
+            * hour_duration.sum()
             + 1e-9
         )
     )
@@ -398,7 +511,7 @@ def evaluate_electrolyzer_size(
             annual_utilization,
 
         "Excess_MWh":
-            excess_energy.sum()
+            excess_energy.sum(),
     }
 
 
@@ -408,109 +521,125 @@ def evaluate_electrolyzer_size(
 
 st.write("")
 
-run_optimization = st.button(
+
+if st.button(
     "Run Electrolyzer Optimization",
     type="primary",
     width="stretch",
     key="run_electrolyzer_optimization",
-)
-
-
-if run_optimization:
+):
 
     if maximum_size < minimum_size:
 
         st.error(
-            "Maximum electrolyzer size must be "
-            "greater than or equal to the minimum size."
+            "Maximum electrolyzer capacity must be greater "
+            "than or equal to the minimum capacity."
+        )
+
+    elif size_step <= 0:
+
+        st.error(
+            "The capacity increment must be greater than zero."
         )
 
     else:
 
-        tested_sizes = range(
-            int(minimum_size),
-            int(maximum_size) + 1,
-            int(size_step)
-        )
+        with st.spinner(
+            "Evaluating candidate electrolyzer capacities..."
+        ):
 
-
-        results = [
-
-            evaluate_electrolyzer_size(
-                size
+            tested_sizes = range(
+                int(minimum_size),
+                int(maximum_size) + 1,
+                int(size_step),
             )
 
-            for size in tested_sizes
-        ]
 
+            results = [
 
-        results_df = pd.DataFrame(
-            results
-        )
+                evaluate_electrolyzer_size(
+                    size
+                )
 
-
-        optimal_index = (
-            results_df[
-                "Profit_OMR"
-            ].idxmax()
-        )
-
-
-        optimal_electrolyzer = (
-            results_df.loc[
-                optimal_index
+                for size in tested_sizes
             ]
-        )
 
 
-        # Save results for other pages
-        st.session_state[
-            "electrolyzer_results"
-        ] = results_df
+            results_df = pd.DataFrame(
+                results
+            )
 
 
-        st.session_state[
-            "optimal_electrolyzer"
-        ] = optimal_electrolyzer.to_dict()
+            optimal_index = (
+                results_df[
+                    "Profit_OMR"
+                ].idxmax()
+            )
 
 
-        st.session_state[
-            "optimal_electrolyzer_size"
-        ] = float(
-            optimal_electrolyzer[
-                "Size_MW"
-            ]
-        )
+            optimal_electrolyzer = (
+                results_df.loc[
+                    optimal_index
+                ]
+            )
 
 
-        st.session_state[
-            "optimal_electrolyzer_result"
-        ] = optimal_electrolyzer.to_dict()
+            st.session_state[
+                "electrolyzer_results"
+            ] = results_df
 
 
-        # Save selling price for final summary
-        st.session_state[
-            "hydrogen_selling_price"
-        ] = float(
-            hydrogen_price
-        )
+            st.session_state[
+                "optimal_electrolyzer"
+            ] = (
+                optimal_electrolyzer.to_dict()
+            )
 
 
-        # New electrolyzer results invalidate
-        # previously calculated battery results
-        st.session_state.pop(
-            "battery_results",
-            None
-        )
+            st.session_state[
+                "optimal_electrolyzer_size"
+            ] = float(
+                optimal_electrolyzer[
+                    "Size_MW"
+                ]
+            )
 
-        st.session_state.pop(
-            "optimal_battery",
-            None
+
+            st.session_state[
+                "optimal_electrolyzer_result"
+            ] = (
+                optimal_electrolyzer.to_dict()
+            )
+
+
+            st.session_state[
+                "hydrogen_selling_price"
+            ] = float(
+                hydrogen_price
+            )
+
+
+            # A new electrolyzer result invalidates
+            # any previous battery result.
+
+            st.session_state.pop(
+                "battery_results",
+                None,
+            )
+
+            st.session_state.pop(
+                "optimal_battery",
+                None,
+            )
+
+
+        st.success(
+            "Electrolyzer optimization completed successfully."
         )
 
 
 # =========================================================
-# DISPLAY SAVED RESULTS
+# DISPLAY RESULTS
 # =========================================================
 
 if (
@@ -531,141 +660,171 @@ if (
     ]
 
 
-    st.divider()
+    st.write("")
 
-    st.subheader(
-        "Optimization Results"
+    st.subheader("Optimization Results")
+
+
+    chart_area, result_area = st.columns(
+        [2.4, 1],
+        gap="medium",
     )
 
 
     # =====================================================
-    # RESULT DASHBOARD
+    # PROFIT CURVE
     # =====================================================
 
-    chart_column, result_column = (
-        st.columns(
-            [2.2, 1],
-            gap="large"
-        )
-    )
+    with chart_area:
 
+        with st.container(border=True):
 
-    # =====================================================
-    # LEFT - PROFIT CURVE
-    # =====================================================
-
-    with chart_column:
-
-        with st.container(
-            border=True
-        ):
-
-            st.markdown(
-                "### Profit vs Electrolyzer Capacity"
+            chart_header, chart_value = st.columns(
+                [3, 1],
+                vertical_alignment="center",
             )
 
 
-            fig_profit, ax_profit = (
-                plt.subplots(
-                    figsize=(10, 5.5)
+            with chart_header:
+
+                st.markdown(
+                    "### Profit vs Electrolyzer Capacity"
                 )
+
+                st.caption(
+                    "Annual profit across the evaluated "
+                    "electrolyzer capacities."
+                )
+
+
+            with chart_value:
+
+                st.metric(
+                    "Best Capacity",
+                    f"{optimal['Size_MW']:,.0f} MW",
+                )
+
+
+            fig_profit, ax_profit = plt.subplots(
+                figsize=(10.5, 5.2)
             )
 
 
             ax_profit.plot(
-                results_df[
-                    "Size_MW"
-                ],
-                results_df[
-                    "Profit_OMR"
-                ],
+                results_df["Size_MW"],
+                results_df["Profit_OMR"],
                 marker="o",
                 markersize=6,
-                linewidth=2.5,
-                color="#167D5A",
+                linewidth=2.4,
+                color="#31966F",
+                markerfacecolor="#DCEBE2",
+                markeredgecolor="#31966F",
                 label="Annual Profit",
             )
 
 
+            ax_profit.fill_between(
+                results_df["Size_MW"],
+                results_df["Profit_OMR"],
+                color="#DCEBE2",
+                alpha=0.28,
+            )
+
+
             ax_profit.scatter(
-                optimal[
-                    "Size_MW"
-                ],
-                optimal[
-                    "Profit_OMR"
-                ],
-                color="#41B883",
-                edgecolor="#0D5C42",
-                linewidth=1.5,
-                s=130,
+                optimal["Size_MW"],
+                optimal["Profit_OMR"],
+                color="#1F7657",
+                edgecolor="#FFFFFF",
+                linewidth=2,
+                s=160,
                 zorder=5,
                 label="Maximum Profit",
             )
 
 
             ax_profit.axvline(
-                x=optimal[
-                    "Size_MW"
-                ],
-                color="#78C8A7",
+                x=optimal["Size_MW"],
+                color="#8FCBB2",
                 linestyle="--",
                 linewidth=1.5,
-                alpha=0.9,
+                alpha=0.95,
             )
 
 
             ax_profit.annotate(
                 (
-                    f"Optimal: "
                     f"{optimal['Size_MW']:,.0f} MW\n"
-                    f"Profit: "
-                    f"{optimal['Profit_OMR']:,.0f} OMR"
+                    f"{optimal['Profit_OMR']:,.0f} OMR/year"
                 ),
-
                 xy=(
-                    optimal[
-                        "Size_MW"
-                    ],
-                    optimal[
-                        "Profit_OMR"
-                    ]
+                    optimal["Size_MW"],
+                    optimal["Profit_OMR"],
                 ),
-
                 xytext=(15, 20),
-
                 textcoords="offset points",
-
-                fontsize=10,
-
+                fontsize=9,
                 fontweight="bold",
-
-                color="#123D2F",
-
+                color="#226D55",
                 arrowprops={
                     "arrowstyle": "->",
-                    "color": "#167D5A",
-                }
+                    "color": "#31966F",
+                },
             )
 
 
             ax_profit.set_xlabel(
-                "Electrolyzer Capacity (MW)"
+                "Electrolyzer Capacity (MW)",
+                color="#68766F",
             )
 
 
             ax_profit.set_ylabel(
-                "Annual Profit (OMR)"
+                "Annual Profit (OMR/year)",
+                color="#68766F",
+            )
+
+
+            ax_profit.tick_params(
+                axis="both",
+                colors="#77847E",
+                labelsize=8,
             )
 
 
             ax_profit.grid(
                 True,
+                axis="y",
                 linestyle="--",
-                alpha=0.25,
+                linewidth=0.7,
+                alpha=0.20,
             )
 
 
-            ax_profit.legend()
+            ax_profit.spines[
+                "top"
+            ].set_visible(False)
+
+
+            ax_profit.spines[
+                "right"
+            ].set_visible(False)
+
+
+            ax_profit.spines[
+                "left"
+            ].set_color("#DEE5E1")
+
+
+            ax_profit.spines[
+                "bottom"
+            ].set_color("#DEE5E1")
+
+
+            ax_profit.legend(
+                frameon=False,
+                loc="best",
+            )
 
 
             fig_profit.tight_layout()
@@ -673,7 +832,7 @@ if (
 
             st.pyplot(
                 fig_profit,
-                width="stretch"
+                width="stretch",
             )
 
 
@@ -683,14 +842,12 @@ if (
 
 
     # =====================================================
-    # RIGHT - RECOMMENDED CONFIGURATION
+    # RECOMMENDATION PANEL
     # =====================================================
 
-    with result_column:
+    with result_area:
 
-        with st.container(
-            border=True
-        ):
+        with st.container(border=True):
 
             st.caption(
                 "RECOMMENDED ELECTROLYZER"
@@ -715,6 +872,7 @@ if (
                 "HYDROGEN PRODUCTION"
             )
 
+
             st.metric(
                 "Annual Production",
                 (
@@ -731,6 +889,7 @@ if (
                 "UTILIZATION FACTOR"
             )
 
+
             st.metric(
                 "Annual Utilization",
                 (
@@ -746,11 +905,12 @@ if (
                 "LCOH"
             )
 
+
             st.metric(
                 "Levelized Cost",
                 (
                     f"{optimal['LCOH_OMR_per_kg']:.3f} "
-                    f"OMR/kg"
+                    f"OMR/kg H₂"
                 ),
             )
 
@@ -762,6 +922,7 @@ if (
                 "ANNUAL PROFIT"
             )
 
+
             st.metric(
                 "Estimated Profit",
                 (
@@ -769,6 +930,52 @@ if (
                     f"OMR/year"
                 ),
             )
+
+
+    # =====================================================
+    # SECONDARY RESULTS
+    # =====================================================
+
+    st.write("")
+
+
+    result_1, result_2, result_3 = st.columns(3)
+
+
+    with result_1:
+
+        st.metric(
+            "Annual Revenue",
+            (
+                f"{optimal['Revenue_OMR']:,.0f} "
+                f"OMR/year"
+            ),
+            border=True,
+        )
+
+
+    with result_2:
+
+        st.metric(
+            "Annual System Cost",
+            (
+                f"{optimal['Annual_Cost_OMR']:,.0f} "
+                f"OMR/year"
+            ),
+            border=True,
+        )
+
+
+    with result_3:
+
+        st.metric(
+            "Excess Renewable Energy",
+            (
+                f"{optimal['Excess_MWh']:,.0f} "
+                f"MWh/year"
+            ),
+            border=True,
+        )
 
 
     # =====================================================
@@ -837,40 +1044,46 @@ if (
     # NEXT STEP
     # =====================================================
 
-    st.divider()
+    st.write("")
 
 
-    navigation_left, navigation_right = (
-        st.columns(
-            [3, 1]
-        )
-    )
+    with st.container(border=True):
 
-
-    with navigation_left:
-
-        st.write(
-            "**Electrolyzer optimization complete.** "
-            "The selected capacity is ready for "
-            "battery integration."
+        nav_text, nav_button = st.columns(
+            [3, 1],
+            vertical_alignment="center",
         )
 
 
-    with navigation_right:
+        with nav_text:
 
-        if st.button(
-            "Continue to Battery →",
-            width="stretch",
-        ):
-
-            st.switch_page(
-                "pages/battery.py"
+            st.markdown(
+                "**Electrolyzer optimization complete**"
             )
+
+            st.caption(
+                "The selected electrolyzer capacity is ready "
+                "for battery-integration analysis."
+            )
+
+
+        with nav_button:
+
+            if st.button(
+                "Continue to Battery →",
+                type="primary",
+                width="stretch",
+                key="continue_to_battery",
+            ):
+
+                st.switch_page(
+                    "pages/battery.py"
+                )
 
 
 else:
 
     st.info(
-        "Review the design range and economic "
-        "assumptions, then run the optimization."
+        "Review the capacity range and economic assumptions, "
+        "then run the electrolyzer optimization."
     )
